@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0f1115">
+<title>Hall EQ Assistant</title>
+<style>
+:root{--bg:#0f1115;--card:#181b22;--line:#2a2f3a;--tx:#e8eaf0;--mu:#8b93a7;--ac:#ffb020;--ok:#3ddc97;--bad:#ff5c5c;--bl:#5aa9ff}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;padding:12px;max-width:900px;margin:auto}
+h1{font-size:20px;margin:6px 0 0}h2{font-size:15px;margin:0 0 8px}
+.sub{color:var(--mu);font-size:12px;margin:2px 0 12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:12px}
+.seg{display:flex;gap:6px;margin-bottom:8px}
+.seg button{flex:1;padding:10px 6px;background:#10131a;color:var(--mu);border:1px solid var(--line);border-radius:8px;font-size:14px}
+.seg button.on{background:var(--ac);color:#111;border-color:var(--ac);font-weight:600}
+button,select,input{font:inherit}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0}
+.primary{background:var(--ok);color:#06210f;border:0;border-radius:8px;padding:11px 16px;font-weight:700}
+.primary.stop{background:var(--bad);color:#2a0606}
+.ghost{background:#10131a;color:var(--tx);border:1px solid var(--line);border-radius:8px;padding:9px 12px}
+select,input[type=number]{background:#10131a;color:var(--tx);border:1px solid var(--line);border-radius:8px;padding:8px;min-width:0}
+input[type=number]{width:80px}
+.meter{height:8px;background:#10131a;border-radius:4px;overflow:hidden;border:1px solid var(--line)}
+#lvl{height:100%;width:0;background:var(--ok);transition:width .1s}
+#status{font-size:12px;color:var(--mu);margin-top:6px;min-height:18px}
+#howto{font-size:13px;color:var(--mu);margin:4px 0}
+canvas{width:100%;display:block}
+#c1{height:210px}#c2{height:170px}
+.legend{font-size:12px;color:var(--mu);margin-top:6px}
+.legend b{display:inline-block;width:14px;height:3px;vertical-align:middle;margin:0 4px 0 8px}
+#faders{display:flex;overflow-x:auto;gap:2px;padding-bottom:6px}
+.col{flex:0 0 34px;text-align:center;font-size:11px}
+.bar{position:relative;height:110px;background:#10131a;border-radius:4px}
+.bar:after{content:"";position:absolute;left:0;right:0;top:55px;height:1px;background:var(--line)}
+.bar i{position:absolute;left:6px;right:6px;border-radius:2px}
+.col b{display:block;margin-top:3px;font-weight:600}.col span{color:var(--mu)}
+.na{opacity:.3}
+#sugtxt{font-size:14px;margin:8px 0}
+.chip{display:inline-flex;gap:6px;background:#10131a;border:1px solid var(--line);border-radius:14px;padding:3px 10px;margin:2px;font-size:12px}
+.chip u{cursor:pointer;color:var(--bad);text-decoration:none}
+label{font-size:13px;color:var(--mu);display:block;margin-top:8px}
+input[type=range]{width:100%}
+.big{font-size:26px;font-weight:700;color:var(--ac)}
+details{border-top:1px solid var(--line);padding:8px 0}summary{cursor:pointer;font-weight:600}
+details p,details li{font-size:13px;color:var(--mu);margin:6px 0}
+.warn{color:var(--bad)}
+</style>
+</head>
+<body>
+<h1>Hall EQ Assistant</h1>
+<p class="sub">Si Expression 2 · 4× DBR12 + sub · 30 × 6 × 4 m hall</p>
+
+<section class="card">
+  <div class="seg" id="purpose"><button data-v="band" class="on">Band</button><button data-v="speech">Speaker / speech</button></div>
+  <div class="seg" id="source"><button data-v="pink" class="on">Pink noise (tune system)</button><button data-v="live">Live program</button></div>
+  <p id="howto"></p>
+  <div class="row"><button id="start" class="primary">Start listening</button><select id="dev" style="flex:1"><option value="">Default microphone</option></select></div>
+  <div class="meter"><div id="lvl"></div></div>
+  <div id="status">Not listening.</div>
+  <div class="row">
+    <select id="avg"><option value="2">Average: fast (2 s)</option><option value="8">Average: medium (8 s)</option><option value="25" selected>Average: slow (25 s)</option><option value="0">Average: everything since reset</option></select>
+    <button class="ghost" id="reset">Reset</button>
+    <button class="ghost" id="save">Save position</button>
+  </div>
+  <div id="posbar"></div>
+</section>
+
+<section class="card">
+  <h2>What the mic hears vs target</h2>
+  <canvas id="c1"></canvas>
+  <div class="legend"><b style="background:var(--ac)"></b>measured <b style="background:var(--bl)"></b>target <b style="background:#777"></b>live (when positions saved)</div>
+</section>
+
+<section class="card">
+  <h2>Too loud ↑ / too quiet ↓ (dB vs target)</h2>
+  <canvas id="c2"></canvas>
+</section>
+
+<section class="card">
+  <h2>Suggested graphic EQ — main output</h2>
+  <div id="faders"></div>
+  <div id="sugtxt">Start listening to get suggestions.</div>
+  <div class="row"><button class="ghost" id="copy">Copy list</button></div>
+  <p class="legend">Set these on the output GEQ, then Reset and measure again. Each new list is the <i>extra</i> correction on top of what is already set. Cuts are favoured over boosts; boosts are capped at +3 dB. Below 40 Hz and above 16 kHz the app makes no suggestion (mic and speakers aren't reliable there).</p>
+</section>
+
+<section class="card">
+  <h2>Ring finder (feedback / resonance)</h2>
+  <div id="rings" style="font-size:14px">Not listening.</div>
+  <p class="legend">Flags narrow tones that persist for more than ~1.5 s. A held note from an organ or synth can look the same, so judge by ear.</p>
+</section>
+
+<section class="card">
+  <h2>Taste (moves the target)</h2>
+  <label>Bass ≤125 Hz: <span id="vb">0</span> dB</label><input type="range" id="sb" min="-6" max="6" step="0.5" value="0">
+  <label>Treble ≥4 kHz: <span id="vt">0</span> dB</label><input type="range" id="st" min="-6" max="6" step="0.5" value="0">
+  <label>Tilt: <span id="vl">0</span> dB/oct (+ = brighter)</label><input type="range" id="sl" min="-2" max="2" step="0.25" value="0">
+</section>
+
+<section class="card">
+  <h2>Hall tools</h2>
+  <b>Delay for the mid-hall speakers</b>
+  <div class="row">
+    <label style="margin:0">Front→mid distance (m) <input type="number" id="dd" value="15" step="0.5"></label>
+    <label style="margin:0">Temp °C <input type="number" id="dt" value="30"></label>
+    <label style="margin:0">Extra ms <input type="number" id="de" value="8"></label>
+  </div>
+  <div class="big" id="dres"></div>
+  <p class="legend">Put this as output delay on the mid speakers (they need their own output or matrix). The extra few ms keeps the sound seeming to come from the stage.</p>
+  <b>Room modes (below ~140 Hz)</b>
+  <div class="row">
+    <label style="margin:0">L <input type="number" id="rl" value="30"></label>
+    <label style="margin:0">W <input type="number" id="rw" value="6"></label>
+    <label style="margin:0">H <input type="number" id="rh" value="4"></label>
+  </div>
+  <div id="modes" style="font-size:13px"></div>
+</section>
+
+<section class="card">
+  <h2>Starting points on channel EQ</h2>
+  <details><summary>Speaker / speech mic</summary><ul>
+  <li>High-pass at 100–120 Hz.</li>
+  <li>Boomy or proximity-heavy: cut 2–4 dB around 200–300 Hz.</li>
+  <li>Intelligibility: +2 to +3 dB, broad, around 3–4 kHz.</li>
+  <li>Harsh S sounds: trim 2 dB above 7 kHz.</li>
+  <li>Keep the mic well behind the speaker line; fix rings with narrow cuts from the ring finder.</li></ul></details>
+  <details><summary>Band</summary><ul>
+  <li>Lead vocal: HPF 100 Hz; −2 dB around 300 Hz if boxy; +2 dB broad at 3–5 kHz.</li>
+  <li>Kick: HPF 30–40 Hz; −4 dB around 300–400 Hz; click at 3–5 kHz.</li>
+  <li>Bass guitar: HPF 40 Hz; guitars HPF 80–100 Hz; −3 dB around 250 Hz if muddy.</li>
+  <li>Cut on channels first, then use the main GEQ only for room and speaker problems.</li></ul></details>
+  <details><summary>Tips for this hall</summary><ul>
+  <li>Save one Si snapshot for Band and one for Speech so you can recall the GEQ.</li>
+  <li>Measure at 3–5 spots along the length (front, mid, back) and save each position.</li>
+  <li>Hold the mic at ear height. Never route the mic to the PA.</li>
+  <li>A phone mic is a rough guide. A measurement mic over USB (e.g. a UMIK-1) is much more accurate and can be picked in the device list.</li>
+  <li>The target is a starting point. Your ears have the final say; use the Taste sliders.</li></ul></details>
+</section>
+
+<script>
+const FC=[20,25,31.5,40,50,63,80,100,125,160,200,250,315,400,500,630,800,1000,1250,1600,2000,2500,3150,4000,5000,6300,8000,10000,12500,16000,20000];
+const N=FC.length;
+const LBL=f=>f>=1000?(f/1000)+'k':String(f);
+const HZ=f=>f>=1000?(f/1000)+' kHz':f+' Hz';
+// Targets (dB relative to ~1 kHz).
+// P_* = what the RTA should show when pink noise is played through the system
+const P_BAND  =[-30,-20,-12,-6,-1,2,3,3,3,2.5,2,1.5,1,.5,0,0,0,0, 0,0,-.5,-1,-1.5,-2,-2.5,-3,-4,-5,-7,-10,-14];
+const P_SPEECH=[-40,-36,-30,-24,-18,-12,-8,-5,-3,-1,0,0,0,0,0,0,0,0, 0,0,.5,1,1,.5,0,-1,-2,-4,-6,-9,-14];
+// L_* = typical long-term spectrum of well balanced live music / speech
+const L_BAND  =[-18,-14,-10,-6,-3,-1,1,2,2,2,1.5,1,.5,0,0,0,0,0, -1,-2,-3,-4,-5,-6,-7,-8,-9.5,-11,-13,-16,-20];
+const L_SPEECH=[-40,-36,-32,-28,-24,-19,-14,-9,-4,-1,1,2,2,1.5,1,.5,0,0, -1,-2,-3,-3.5,-4.5,-6,-8,-10,-13,-16,-20,-26,-32];
+const REF=[14,15,16,17,18,19,20]; // 500 Hz .. 2 kHz used to level-match
+const $=id=>document.getElementById(id);
+let purpose='band',source='pink',tw={bass:0,treble:0,tilt:0};
+let ctx=null,analyser=null,stream=null,fbuf=null,pre=null,lo=[],hi=[],timer=null,running=false,lastT=0;
+let avgPow=null,cumN=0,avgT=25,avgSec=0,tickN=0,level=-120,lastSug=null;
+let positions=[];
+const hits=new Float32Array(140),hitF=new Float32Array(140),hitP=new Float32Array(140);
+
+const wb=f=>f<=125?1:f>=500?0:1-Math.log2(f/125)/2;
+const wt=f=>f<=2000?0:f>=8000?1:Math.log2(f/2000)/2;
+const mean=(a,idx)=>idx.reduce((s,i)=>s+a[i],0)/idx.length;
+const norm=a=>{const r=mean(a,REF);return a.map(v=>v-r)};
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+function targetCurve(){
+  const base=source==='pink'?(purpose==='band'?P_BAND:P_SPEECH):(purpose==='band'?L_BAND:L_SPEECH);
+  return norm(FC.map((f,i)=>base[i]+tw.bass*wb(f)+tw.treble*wt(f)+tw.tilt*Math.log2(f/1000)));
+}
+function howto(){
+  $('howto').textContent = source==='pink'
+   ? 'Play pink noise from the mixer\'s signal generator through the mains and sub, mute all mics, stand at ear height, wait for the average to settle (~25 s), tap Save position, and repeat at 3–5 spots along the hall.'
+   : 'Run normal programme at show level ('+(purpose==='band'?'a full-band song or soundcheck':'the speaker talking at their normal level')+'). Use the slow average and let it run for a minute or two. Silence is ignored automatically.';
+}
+// ---------- audio ----------
+function setStatus(t,bad){$('status').textContent=t;$('status').className=bad?'warn':'';$('status').style.color=bad?'':'';}
+async function listDevices(){
+  try{
+    const d=(await navigator.mediaDevices.enumerateDevices()).filter(x=>x.kind==='audioinput');
+    const cur=$('dev').value;
+    $('dev').innerHTML='<option value="">Default microphone</option>'+d.map(x=>`<option value="${x.deviceId}">${x.label||'Input'}</option>`).join('');
+    $('dev').value=cur;
+  }catch(e){}
+}
+async function start(){
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){setStatus('This browser/page cannot access the microphone. Open it over https (or as a local file) in Chrome or Safari.',true);return;}
+  try{
+    ctx=new (window.AudioContext||window.webkitAudioContext)();
+    await ctx.resume();
+    const id=$('dev').value;
+    stream=await navigator.mediaDevices.getUserMedia({audio:{deviceId:id?{exact:id}:undefined,echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
+    const src=ctx.createMediaStreamSource(stream);
+    analyser=ctx.createAnalyser();analyser.fftSize=32768;analyser.smoothingTimeConstant=0.5;
+    src.connect(analyser); // deliberately NOT connected to the output
+    fbuf=new Float32Array(analyser.frequencyBinCount);pre=new Float64Array(analyser.frequencyBinCount+1);
+    const bh=ctx.sampleRate/analyser.fftSize,r=Math.pow(2,1/6);
+    lo=[];hi=[];
+    FC.forEach(f=>{let l=Math.max(1,Math.ceil(f/r/bh)),h=Math.min(fbuf.length-1,Math.floor(f*r/bh));if(h<l)h=l;lo.push(l);hi.push(h);});
+    running=true;lastT=performance.now();
+    $('start').textContent='Stop';$('start').classList.add('stop');
+    setStatus('Listening…');listDevices();
+    timer=setInterval(tick,100);
+  }catch(e){
+    setStatus('Microphone unavailable: '+(e&&e.message?e.message:e)+'. Allow microphone access and open the page over https.',true);
+  }
+}
+function stop(){
+  running=false;clearInterval(timer);
+  if(stream)stream.getTracks().forEach(t=>t.stop());
+  if(ctx)ctx.close();
+  $('start').textContent='Start listening';$('start').classList.remove('stop');
+  $('lvl').style.width='0';setStatus('Stopped.');
+}
+function tick(){
+  if(!running)return;
+  const now=performance.now(),dt=Math.min(.5,(now-lastT)/1000);lastT=now;
+  analyser.getFloatFrequencyData(fbuf);
+  const bp=new Float64Array(N);let tot=0;
+  for(let i=0;i<N;i++){let s=0;for(let k=lo[i];k<=hi[i];k++){const v=fbuf[k];if(v>-200)s+=Math.pow(10,v/10);}bp[i]=s;tot+=s;}
+  level=10*Math.log10(tot+1e-20);
+  $('lvl').style.width=clamp((level+80)/80*100,0,100)+'%';
+  $('lvl').style.background=level>-6?'var(--bad)':level>-12?'var(--ac)':'var(--ok)';
+  const gate=source==='live'?-65:-75;
+  if(level<gate){setStatus('Too quiet or silent — raise the level or move closer (gated).');}
+  else{
+    setStatus(level>-6?'Input is very hot — move back or lower the level, clipping spoils the reading.':'Averaged '+avgSec.toFixed(0)+' s'+(positions.length?' · '+positions.length+' position(s) saved':''),level>-6);
+    avgSec+=dt;
+    if(!avgPow){avgPow=Float64Array.from(bp);cumN=1;}
+    else if(avgT===0){cumN++;for(let i=0;i<N;i++)avgPow[i]+=(bp[i]-avgPow[i])/cumN;}
+    else{const a=1-Math.exp(-dt/avgT);for(let i=0;i<N;i++)avgPow[i]+=(bp[i]-avgPow[i])*a;}
+    ringScan();
+  }
+  render(++tickN%5===0);
+}
+function ringScan(){
+  const n=fbuf.length,bh=ctx.sampleRate/analyser.fftSize;
+  for(let k=0;k<n;k++){const v=fbuf[k];pre[k+1]=pre[k]+(isFinite(v)?v:-140);}
+  const seen=new Map();
+  const k0=Math.ceil(150/bh),k1=Math.floor(12000/bh);
+  for(let k=k0;k<=k1;k++){
+    const v=fbuf[k];if(v<-90)continue;
+    let ok=true;for(let j=1;j<=3;j++){if(fbuf[k-j]>v||fbuf[k+j]>v){ok=false;break;}}
+    if(!ok)continue;
+    const hw=Math.max(6,Math.round(k*.12)),a=Math.max(0,k-hw),b=Math.min(n-1,k+hw);
+    const prom=v-(pre[b+1]-pre[a])/(b-a+1);
+    if(prom>16){const f=k*bh,gi=Math.round(12*Math.log2(f/20));const c=seen.get(gi);if(!c||prom>c.p)seen.set(gi,{f,p:prom});}
+  }
+  for(let g=0;g<140;g++){const s=seen.get(g);if(s){hits[g]=Math.min(40,hits[g]+1);hitF[g]=s.f;hitP[g]=s.p;}else hits[g]=Math.max(0,hits[g]-1.5);}
+  const list=[];for(let g=0;g<140;g++)if(hits[g]>=15)list.push(g);
+  list.sort((a,b)=>hitP[b]-hitP[a]);
+  $('rings').innerHTML=list.length?list.slice(0,3).map(g=>{
+    const f=hitF[g],cut=clamp(Math.round(hitP[g]/4),3,9);
+    let near=FC.reduce((b,x)=>Math.abs(Math.log(x/f))<Math.abs(Math.log(b/f))?x:b,FC[0]);
+    return `<div>⚠ Ring near <b>${Math.round(f)} Hz</b> — cut about −${cut} dB (narrow, or GEQ band ${HZ(near)}).</div>`;
+  }).join(''):'No sustained ringing detected.';
+}
+// ---------- analysis ----------
+function measured(){
+  const live=avgPow?norm(Array.from(avgPow,p=>10*Math.log10(p+1e-20))):null;
+  if(positions.length)return{m:FC.map((_,i)=>positions.reduce((s,p)=>s+p[i],0)/positions.length),live};
+  return{m:live,live:null};
+}
+function suggest(dev){
+  const w=dev.map(d=>-d),out=[];
+  for(let i=0;i<N;i++){
+    if(i<3||i===N-1){out.push(null);continue;}
+    const s=.25*w[i-1]+.5*w[i]+.25*w[Math.min(N-1,i+1)];
+    let g=Math.abs(s)<1.5?0:s;g=clamp(g,-9,3);out.push(Math.round(g));
+  }
+  return out;
+}
+function render(doFaders){
+  const{m,live}=measured(),t=targetCurve();
+  drawSpec(m,live,t);
+  if(!m){drawDev(null);return;}
+  const dev=m.map((v,i)=>v-t[i]);
+  drawDev(dev);
+  lastSug=suggest(dev);
+  if(doFaders||!$('faders').children.length)drawFaders(lastSug);
+}
+// ---------- drawing ----------
+const PAD={l:32,r:8,t:8,b:20};
+const X=(i,w)=>PAD.l+(i+.5)*(w-PAD.l-PAD.r)/N;
+function setup(cv){
+  const d=window.devicePixelRatio||1,w=cv.clientWidth,h=cv.clientHeight;
+  if(cv.width!==Math.round(w*d)){cv.width=Math.round(w*d);cv.height=Math.round(h*d);}
+  const g=cv.getContext('2d');g.setTransform(d,0,0,d,0,0);g.clearRect(0,0,w,h);
+  g.font='10px system-ui';return{g,w,h};
+}
+function grid(g,w,h,ymin,ymax,step,Y){
+  g.strokeStyle='#2a2f3a';g.fillStyle='#8b93a7';g.lineWidth=1;g.textAlign='right';
+  for(let v=Math.ceil(ymin/step)*step;v<=ymax;v+=step){const y=Y(v);g.beginPath();g.moveTo(PAD.l,y);g.lineTo(w-PAD.r,y);g.stroke();g.fillText(v,PAD.l-4,y+3);}
+  g.textAlign='center';
+  FC.forEach((f,i)=>{if([2,5,8,11,14,17,20,23,26,29].includes(i))g.fillText(LBL(f),X(i,w),h-6);});
+}
+function drawSpec(m,live,t){
+  const{g,w,h}=setup($('c1')),ymin=-36,ymax=12;
+  const Y=v=>PAD.t+(ymax-clamp(v,ymin,ymax))/(ymax-ymin)*(h-PAD.t-PAD.b);
+  grid(g,w,h,ymin,ymax,6,Y);
+  const line=(a,col,wd,dash)=>{g.beginPath();a.forEach((v,i)=>i?g.lineTo(X(i,w),Y(v)):g.moveTo(X(i,w),Y(v)));g.strokeStyle=col;g.lineWidth=wd;g.setLineDash(dash||[]);g.stroke();g.setLineDash([]);};
+  if(m){
+    g.beginPath();m.forEach((v,i)=>i?g.lineTo(X(i,w),Y(v)):g.moveTo(X(i,w),Y(v)));
+    g.lineTo(X(N-1,w),Y(ymin));g.lineTo(X(0,w),Y(ymin));g.closePath();g.fillStyle='rgba(255,176,32,.18)';g.fill();
+    line(m,'#ffb020',2);
+  }else{g.fillStyle='#8b93a7';g.textAlign='center';g.fillText('Start listening to see the spectrum',w/2,h/2);}
+  if(live)line(live,'#777',1);
+  line(t,'#5aa9ff',2,[5,4]);
+}
+function drawDev(dev){
+  const{g,w,h}=setup($('c2')),R=12;
+  const Y=v=>PAD.t+(R-clamp(v,-R,R))/(2*R)*(h-PAD.t-PAD.b);
+  grid(g,w,h,-R,R,6,Y);
+  if(!dev)return;
+  const bw=(w-PAD.l-PAD.r)/N*.7;
+  dev.forEach((d,i)=>{
+    const a=Math.abs(d);g.fillStyle=a<3?'#3ddc97':a<6?'#ffb020':'#ff5c5c';
+    const y0=Y(0),y1=Y(d);g.fillRect(X(i,w)-bw/2,Math.min(y0,y1),bw,Math.abs(y1-y0)||1);
+  });
+}
+function drawFaders(s){
+  $('faders').innerHTML=FC.map((f,i)=>{
+    const g=s[i];
+    if(g===null)return`<div class="col na"><div class="bar"></div><b>–</b><span>${LBL(f)}</span></div>`;
+    const px=Math.abs(g)/9*55,st=g>0?`bottom:55px;height:${px}px;background:#3ddc97`:`top:55px;height:${px}px;background:#ffb020`;
+    return`<div class="col"><div class="bar"><i style="${st}"></i></div><b>${g>0?'+'+g:g<0?'−'+Math.abs(g):'0'}</b><span>${LBL(f)}</span></div>`;
+  }).join('');
+  const items=FC.map((f,i)=>s[i]?`${HZ(f)} ${s[i]>0?'+':'−'}${Math.abs(s[i])}`:null).filter(Boolean);
+  $('sugtxt').textContent=items.length?items.join('  ·  '):'Close to target — no changes needed.';
+}
+// ---------- UI ----------
+function seg(id,cb){$(id).querySelectorAll('button').forEach(b=>b.onclick=()=>{
+  $(id).querySelectorAll('button').forEach(x=>x.classList.remove('on'));b.classList.add('on');cb(b.dataset.v);});}
+function resetAvg(){avgPow=null;cumN=0;avgSec=0;hits.fill(0);}
+seg('purpose',v=>{purpose=v;howto();render(true);});
+seg('source',v=>{source=v;positions=[];resetAvg();drawPos();howto();render(true);});
+$('start').onclick=()=>running?stop():start();
+$('dev').onchange=()=>{if(running){stop();start();}};
+$('avg').onchange=e=>{avgT=+e.target.value;};
+$('reset').onclick=()=>{positions=[];resetAvg();drawPos();render(true);};
+$('save').onclick=()=>{
+  if(!avgPow){setStatus('Nothing to save yet — start listening first.',true);return;}
+  positions.push(norm(Array.from(avgPow,p=>10*Math.log10(p+1e-20))));resetAvg();drawPos();render(true);
+};
+function drawPos(){
+  $('posbar').innerHTML=positions.map((_,i)=>`<span class="chip">Pos ${i+1} <u data-i="${i}">✕</u></span>`).join('');
+  $('posbar').querySelectorAll('u').forEach(u=>u.onclick=()=>{positions.splice(+u.dataset.i,1);drawPos();render(true);});
+}
+$('copy').onclick=async()=>{
+  const txt=$('sugtxt').textContent;
+  try{await navigator.clipboard.writeText(txt);$('copy').textContent='Copied';}
+  catch(e){const r=document.createRange();r.selectNodeContents($('sugtxt'));const s=getSelection();s.removeAllRanges();s.addRange(r);$('copy').textContent='Selected — copy it';}
+  setTimeout(()=>$('copy').textContent='Copy list',1500);
+};
+[['sb','vb','bass'],['st','vt','treble'],['sl','vl','tilt']].forEach(([s,v,k])=>{
+  $(s).oninput=e=>{tw[k]=+e.target.value;$(v).textContent=e.target.value;render(true);};
+});
+function calc(){
+  const c=331.3+.606*(+$('dt').value||0),ms=(+$('dd').value||0)/c*1000+(+$('de').value||0);
+  $('dres').textContent=ms.toFixed(1)+' ms';
+  const L=+$('rl').value,W=+$('rw').value,H=+$('rh').value,c0=343;
+  const modes=(d,name)=>{const a=[];for(let n=1;;n++){const f=n*c0/(2*d);if(f>140)break;a.push(Math.round(f));}return`<div><b>${name} ${d} m:</b> ${a.join(', ')} Hz</div>`;};
+  $('modes').innerHTML=modes(W,'Width')+modes(H,'Height')+`<div><b>Length ${L} m:</b> a mode every ~${(c0/(2*L)).toFixed(1)} Hz (too dense to treat individually)</div><div class="legend">Expect build-up near the width and height modes. Cut there with the GEQ; do not boost.</div>`;
+}
+['dd','dt','de','rl','rw','rh'].forEach(id=>$(id).oninput=calc);
+window.addEventListener('resize',()=>render(false));
+howto();calc();render(true);
+</script>
+</body>
+</html>
